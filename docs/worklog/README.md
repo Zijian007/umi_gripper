@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+2026-11-28 · Codex · `g2-dc`。转为 src 布局，避免工作区根目录遮蔽可编辑安装。Wholebody 调用公开 Gripper 接口。 [配对记录](records/2026-11-28-g2-body-session.md)
+
 更新于 2026-11-23 · Codex · `lab5`
 
 | 项目 | 状态 |

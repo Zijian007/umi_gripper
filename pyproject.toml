@@ -22,10 +22,12 @@ umi-id = "umi_gripper.cli.identifier:cli"
 umi-demo = "umi_gripper.cli.demo:cli"
 
 [tool.setuptools]
+package-dir = {"" = "src"}
 packages = ["umi_gripper", "umi_gripper.cli"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 
 [tool.ruff]
 required-version = "==0.17.3"

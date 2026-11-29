@@ -152,7 +152,7 @@ class UmiCliTest(unittest.TestCase):
             root = Path(tmp) / "umi_gripper"
             root.mkdir()
             (root / "pyproject.toml").touch()
-            config_module = root / "umi_gripper" / "config.py"
+            config_module = root / "src" / "umi_gripper" / "config.py"
             path = root / "gripper_config.json"
             found = [
                 {"port": "/dev/ttyUMI_TEST", "servo_id": sid, "baudrate": 1_000_000, "model": 777}

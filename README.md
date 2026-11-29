@@ -14,12 +14,12 @@
 
 | 命令 | 用途 | 入口 |
 | --- | --- | --- |
-| `umi-calibrate` | 采集闭合、中立和张开位置，试夹后保存标定 | [calibrate.py](umi_gripper/cli/calibrate.py) |
-| `umi-id` | 扫描、核对和修改舵机 ID | [identifier.py](umi_gripper/cli/identifier.py) |
-| `umi-demo` | 加载标定文件并试跑指定开度 | [demo.py](umi_gripper/cli/demo.py) |
+| `umi-calibrate` | 采集闭合、中立和张开位置，试夹后保存标定 | [calibrate.py](src/umi_gripper/cli/calibrate.py) |
+| `umi-id` | 扫描、核对和修改舵机 ID | [identifier.py](src/umi_gripper/cli/identifier.py) |
+| `umi-demo` | 加载标定文件并试跑指定开度 | [demo.py](src/umi_gripper/cli/demo.py) |
 
-标定和改 ID 共用舵机扫描及选择菜单。[discovery.py](umi_gripper/cli/discovery.py)
+标定和改 ID 共用舵机扫描及选择菜单。[discovery.py](src/umi_gripper/cli/discovery.py)
 
 `umi-calibrate` 默认把实机标定保存到仓库根目录的 `gripper_config.json`。`umi-demo` 和 `Gripper.open(channel=...)` 共用这个默认路径。归档中的 JSON 记录了之前的设备标定。[历史标定记录](docs/worklog/records/gripper_config.historical.json)
 
-应用通过 `from umi_gripper import Gripper` 控制夹爪。`session.py` 管理共享串口和控制循环，`config.py` 负责配置读写、标定校验和位置换算。[夹爪接口](umi_gripper/gripper.py) · [串口会话](umi_gripper/session.py) · [配置与标定](umi_gripper/config.py)
+应用通过 `from umi_gripper import Gripper` 控制夹爪。`session.py` 管理共享串口和控制循环，`config.py` 负责配置读写、标定校验和位置换算。[夹爪接口](src/umi_gripper/gripper.py) · [串口会话](src/umi_gripper/session.py) · [配置与标定](src/umi_gripper/config.py)

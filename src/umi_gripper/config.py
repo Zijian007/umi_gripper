@@ -17,7 +17,7 @@ from .bus import STEPS_PER_TURN, UmiError
 def config_file(config_path: str | Path | None = None) -> Path:
     if config_path is not None:
         return Path(config_path).expanduser()
-    source_root = Path(__file__).resolve().parents[1]
+    source_root = Path(__file__).resolve().parents[2]
     if (source_root / "pyproject.toml").is_file():
         return source_root / "gripper_config.json"
     return Path.home() / "umi_gripper" / "gripper_config.json"
