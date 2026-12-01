@@ -9,7 +9,12 @@ from contextlib import ExitStack, contextmanager
 from ..bus import STEPS_PER_TURN, UmiError
 from ..config import _read_calibration_for_update, config_file, save_calibration_channel
 from ..gripper import Gripper
-from .discovery import choose_servo_number, discover_servos
+from .discovery import (
+    DEFAULT_BAUDRATES,
+    add_discovery_arguments,
+    choose_servo_number,
+    discover_servos,
+)
 
 STATUS_DISPLAY_INTERVAL_S = 0.5
 STATUS_POSITION_THRESHOLD_STEPS = 4
@@ -113,12 +118,17 @@ def optional_grip_test(gripper, channel):
     guided_grip_test(gripper)
 
 
-def main(*, config_path=None, log=False):
+def main(*, config_path=None, log=False, ports=None, baudrates=None, include_all_ports: bool = False):
     config_path = config_file(config_path)
     print("夹爪初始化：请确认跳线在 B 位置。")
     if input("按回车扫描串口和 ID；输入 q 退出：").strip().lower() == "q":
         return
-    candidates = discover_servos()
+    scan_baudrates = tuple(baudrates) if baudrates else DEFAULT_BAUDRATES
+    candidates = discover_servos(
+        scan_baudrates,
+        ports=ports,
+        include_all_ports=include_all_ports,
+    )
     if not candidates:
         print("未找到舵机。请检查 USB、供电、跳线和舵机线。")
         return
@@ -262,5 +272,12 @@ def cli():
     parser = argparse.ArgumentParser(description="标定夹爪舵机")
     parser.add_argument("--config", help=f"标定 JSON 输出路径（默认 {config_file()}）")
     parser.add_argument("--log", action="store_true", help="每 0.5 秒检查反馈，有变化时显示状态")
+    add_discovery_arguments(parser)
     args = parser.parse_args()
-    main(config_path=args.config, log=args.log)
+    main(
+        config_path=args.config,
+        log=args.log,
+        ports=args.ports,
+        baudrates=args.baudrates,
+        include_all_ports=args.all_ports,
+    )

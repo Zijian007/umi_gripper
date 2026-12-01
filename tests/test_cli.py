@@ -267,3 +267,81 @@ class UmiCliTest(unittest.TestCase):
             identifier.main()
         bus.verify.assert_called_once_with(1)
         bus.change_id.assert_called_once_with(1, 7)
+
+    def test_discovery_skips_modem_ports_and_prioritizes_acm(self):
+        scan_order = []
+
+        def make_port(device):
+            handler = MagicMock()
+            handler.device = device
+            handler.openPort.return_value = True
+            handler.setBaudRate.side_effect = lambda baud: setattr(handler, "baudrate", baud) or True
+            return handler
+
+        def make_packet(handler):
+            scan_order.append(handler.device)
+            return types.SimpleNamespace(ping=lambda sid: (777, 0, 0) if handler.device == "/dev/ttyACM0" and sid == 1 else (0, -6, 0))
+
+        serial = types.ModuleType("serial")
+        serial.__path__ = []
+        serial_tools = types.ModuleType("serial.tools")
+        ports = [
+            types.SimpleNamespace(device="/dev/ttyUSB0", vid=0x2C7C, description="RM520N-GL"),
+            types.SimpleNamespace(device="/dev/ttyUSB9", vid=0x1A86, description="USB Single Serial"),
+            types.SimpleNamespace(device="/dev/ttyACM0", vid=0x1A86, description="USB Single Serial"),
+        ]
+        serial_tools.list_ports = types.SimpleNamespace(comports=Mock(return_value=ports))
+        sdk = types.SimpleNamespace(COMM_SUCCESS=0, PortHandler=make_port, sms_sts=make_packet)
+        output = StringIO()
+
+        with (
+            patch.dict(sys.modules, {"serial": serial, "serial.tools": serial_tools, "scservo_sdk": sdk}),
+            redirect_stdout(output),
+        ):
+            found = discovery.discover_servos((1_000_000,))
+
+        self.assertEqual(scan_order, ["/dev/ttyACM0", "/dev/ttyUSB9"])
+        self.assertEqual([(item["port"], item["servo_id"]) for item in found], [("/dev/ttyACM0", 1)])
+        self.assertIn("跳过 /dev/ttyUSB0", output.getvalue())
+
+        scan_order.clear()
+        with (
+            patch.dict(sys.modules, {"serial": serial, "serial.tools": serial_tools, "scservo_sdk": sdk}),
+            redirect_stdout(StringIO()),
+        ):
+            discovery.discover_servos((1_000_000,), include_all_ports=True)
+        self.assertEqual(scan_order, ["/dev/ttyACM0", "/dev/ttyUSB9", "/dev/ttyUSB0"])
+
+    def test_discovery_explicit_ports_and_open_failure_message(self):
+        def make_port(device):
+            handler = MagicMock()
+            handler.openPort.return_value = False
+            return handler
+
+        serial = types.ModuleType("serial")
+        serial.__path__ = []
+        serial_tools = types.ModuleType("serial.tools")
+        serial_tools.list_ports = types.SimpleNamespace(comports=Mock(side_effect=AssertionError("should not enumerate")))
+        sdk = types.SimpleNamespace(COMM_SUCCESS=0, PortHandler=make_port, sms_sts=MagicMock())
+        output = StringIO()
+
+        with (
+            patch.dict(sys.modules, {"serial": serial, "serial.tools": serial_tools, "scservo_sdk": sdk}),
+            redirect_stdout(output),
+        ):
+            found = discovery.discover_servos((1_000_000,), ports=["/dev/ttyACM0"])
+
+        self.assertEqual(found, [])
+        self.assertIn("正在扫描 /dev/ttyACM0", output.getvalue())
+        self.assertIn("无法打开串口", output.getvalue())
+
+    def test_identifier_cli_forwards_port_and_baudrate_options(self):
+        with (
+            patch.object(sys, "argv", ["umi-id", "--port", "/dev/ttyACM0", "--baudrate", "1000000"]),
+            patch.object(identifier, "discover_servos", return_value=[]) as discover,
+            patch("builtins.input", side_effect=["", "q"]),
+            redirect_stdout(StringIO()),
+        ):
+            identifier.cli()
+
+        discover.assert_called_once_with((1_000_000,), ports=["/dev/ttyACM0"], include_all_ports=False)
