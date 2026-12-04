@@ -147,6 +147,25 @@ class UmiCliTest(unittest.TestCase):
             handler.openPort.assert_called_once()
             handler.closePort.assert_called_once()
 
+    def test_preferred_serial_path_returns_by_id_symlink_or_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tty = root / "ttyACM0"
+            tty.touch()
+            by_id = root / "by-id"
+            by_id.mkdir()
+            stable = by_id / "usb-1a86_USB_Single_Serial_58FA082342-if00"
+            stable.symlink_to(tty)
+            unrelated = root / "ttyACM1"
+            unrelated.touch()
+
+            self.assertEqual(discovery.preferred_serial_path(str(tty), by_id_dir=by_id), str(stable))
+            self.assertEqual(discovery.preferred_serial_path(str(unrelated), by_id_dir=by_id), str(unrelated))
+            self.assertEqual(
+                discovery.preferred_serial_path(str(tty), by_id_dir=root / "missing"),
+                str(tty),
+            )
+
     def test_calibration_demo_and_gripper_share_the_default_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "umi_gripper"
@@ -296,6 +315,7 @@ class UmiCliTest(unittest.TestCase):
 
         with (
             patch.dict(sys.modules, {"serial": serial, "serial.tools": serial_tools, "scservo_sdk": sdk}),
+            patch.object(discovery, "_SERIAL_BY_ID_DIR", Path("/nonexistent/by-id")),
             redirect_stdout(output),
         ):
             found = discovery.discover_servos((1_000_000,))
@@ -327,6 +347,7 @@ class UmiCliTest(unittest.TestCase):
 
         with (
             patch.dict(sys.modules, {"serial": serial, "serial.tools": serial_tools, "scservo_sdk": sdk}),
+            patch.object(discovery, "_SERIAL_BY_ID_DIR", Path("/nonexistent/by-id")),
             redirect_stdout(output),
         ):
             found = discovery.discover_servos((1_000_000,), ports=["/dev/ttyACM0"])

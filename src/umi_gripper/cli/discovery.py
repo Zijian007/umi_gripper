@@ -1,13 +1,32 @@
 """Discover attached servos and display the shared selection menu."""
 
 import argparse
+import os
 from collections.abc import Iterable
+from pathlib import Path
 
 from ..session import _maintenance_port, _PortBusy
 
 DEFAULT_BAUDRATES = (1_000_000, 500_000, 250_000, 115_200, 57_600, 38_400)
 _SKIPPED_USB_VIDS = frozenset({0x2C7C})  # Quectel 4G/5G modem ports (e.g. RM520N-GL)
 _PREFERRED_USB_VIDS = frozenset({0x1A86, 0x0403, 0x10C4, 0x067B, 0x2E8A, 0x2341})
+_SERIAL_BY_ID_DIR = Path("/dev/serial/by-id")
+
+
+def preferred_serial_path(device: str, *, by_id_dir: Path | None = None) -> str:
+    """Prefer a stable ``/dev/serial/by-id/...`` symlink targeting ``device`` when present."""
+    search_dir = _SERIAL_BY_ID_DIR if by_id_dir is None else by_id_dir
+    if os.name == "nt" or not search_dir.is_dir():
+        return device
+    target = os.path.realpath(device)
+    try:
+        entries = sorted(search_dir.iterdir(), key=lambda entry: entry.name)
+    except OSError:
+        return device
+    for entry in entries:
+        if entry.is_symlink() and os.path.realpath(entry) == target:
+            return str(entry)
+    return device
 
 
 def add_discovery_arguments(parser: argparse.ArgumentParser) -> None:
@@ -95,6 +114,7 @@ def _scan_port(port: str, device: str, baudrates: tuple[int, ...]) -> list[dict]
     if not opened:
         print(f"跳过 {device}：无法打开串口（请检查 dialout 权限或设备占用）。")
         return []
+    stable_port = preferred_serial_path(device)
     found = []
     try:
         packet = sms_sts(handler)
@@ -104,7 +124,7 @@ def _scan_port(port: str, device: str, baudrates: tuple[int, ...]) -> list[dict]
             for sid in range(254):
                 model, result, error = packet.ping(sid)
                 if result == COMM_SUCCESS and not error:
-                    found.append({"port": device, "servo_id": sid, "baudrate": baudrate, "model": model})
+                    found.append({"port": stable_port, "servo_id": sid, "baudrate": baudrate, "model": model})
             if found:
                 break
     finally:
