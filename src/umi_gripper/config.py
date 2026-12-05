@@ -38,6 +38,13 @@ _MOTION_DEFAULTS = {
     "overtemp_clear_c": 65,
     "overtemp_hold_s": 0.5,
 }
+_SHARED_DEFAULTS = {
+    "speed": 1200,
+    "status_frequency_hz": 50,
+    "motion_timeout_s": 30,
+    **_MOTION_DEFAULTS,
+    "calibration_step_steps": 128,
+}
 
 _RUNTIME_OPTION_KEYS = (
     "speed",
@@ -51,8 +58,16 @@ _POSITION_KEYS = (
     "neutral_position_steps",
     "open_position_steps",
 )
+_PER_SERVO_KEYS = (
+    *_BUS_KEYS,
+    "servo_model_number",
+    *_POSITION_KEYS,
+    "open_grip_strength",
+    "close_grip_strength",
+)
 _CALIBRATION_KEYS = (*_BUS_KEYS, *_POSITION_KEYS)
 _DRIVER_SETTING_KEYS = (*_RUNTIME_OPTION_KEYS, *_MOTION_DEFAULTS)
+_DEFAULT_SECTION_KEYS = frozenset((*_SHARED_DEFAULTS, "open_grip_strength", "close_grip_strength"))
 
 
 def _finite(config: Mapping[str, Any], key: str, low: float, high: float) -> float:
@@ -190,9 +205,47 @@ def _read_json(path: Path, *, missing_ok: bool = False) -> dict:
         raise ConfigError(f"cannot read umi calibration file {path}: {exc}") from exc
 
 
+def _read_defaults(config: Mapping[str, Any]) -> dict[str, Any]:
+    raw = config.get("defaults")
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ConfigError("umi calibration 'defaults' must be a JSON object")
+    unknown = raw.keys() - _DEFAULT_SECTION_KEYS
+    if unknown:
+        fields = ", ".join(sorted(map(repr, unknown)))
+        raise ConfigError(f"unknown UMI defaults keys: {fields}")
+    return dict(raw)
+
+
+def _format_servo_entry(calibrated: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[str, Any]:
+    entry = {
+        key: calibrated[key]
+        for key in _PER_SERVO_KEYS
+        if key in calibrated and calibrated[key] is not None
+    }
+    for key, value in calibrated.items():
+        if key in entry or value is None:
+            continue
+        if key in defaults and defaults[key] == value:
+            continue
+        entry[key] = value
+    return entry
+
+
+def _format_defaults_section(raw: Mapping[str, Any]) -> dict[str, Any]:
+    merged = {**_SHARED_DEFAULTS, **raw}
+    ordered = {key: merged[key] for key in _SHARED_DEFAULTS}
+    for key, value in raw.items():
+        if key not in ordered:
+            ordered[key] = value
+    return ordered
+
+
 def _read_calibration_for_update(path: Path) -> dict:
     saved = _read_json(path, missing_ok=True)
     if isinstance(saved, dict) and "servos" in saved:
+        _read_defaults(saved)
         return {**saved, "servos": _servo_slots(saved["servos"])}
     return {"servos": _servos(saved)}
 
@@ -235,8 +288,11 @@ def save_calibration_channel(path: Path, channel: int, calibration: Mapping[str,
 
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             saved = _read_calibration_for_update(path)
-            saved["servos"][channel] = calibrated
-            _write_json_atomic(path, saved)
+            defaults = _format_defaults_section(_read_defaults(saved))
+            servos = list(saved["servos"])
+            servos[channel] = _format_servo_entry(calibrated, defaults)
+            extras = {key: value for key, value in saved.items() if key not in {"servos", "defaults"}}
+            _write_json_atomic(path, {"servos": servos, "defaults": defaults, **extras})
     except OSError as exc:
         raise ConfigError(f"cannot save umi calibration file {path}: {exc}") from exc
 
@@ -264,18 +320,19 @@ def default_servo_config(selected: dict | None = None) -> dict:
 def _servos(config: dict) -> list[dict | None]:
     if not isinstance(config, dict):
         raise ConfigError("夹爪配置必须是 JSON 对象。")
+    defaults = _read_defaults(config)
     servos = []
     for item in _servo_slots(config.get("servos", [config, None])):
         if item is None:
             servos.append(None)
             continue
-        item = dict(item)
-        item.pop("calibration_grip_strength", None)
-        old_strength = item.pop("grip_strength", None)
+        merged = {**defaults, **item}
+        merged.pop("calibration_grip_strength", None)
+        old_strength = merged.pop("grip_strength", None)
         if old_strength is not None:
-            item.setdefault("open_grip_strength", old_strength)
-            item.setdefault("close_grip_strength", old_strength)
-        servos.append(item)
+            merged.setdefault("open_grip_strength", old_strength)
+            merged.setdefault("close_grip_strength", old_strength)
+        servos.append(merged)
     return servos
 
 

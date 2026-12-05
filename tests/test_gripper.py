@@ -148,3 +148,44 @@ class UmiRuntimeOptionsTest(unittest.TestCase):
             path = write_calibration(Path(tmp) / "g.json", channels=(1,))
             with self.assertRaises(UmiError):
                 load_servo_config(path, 1, {"overtemp_c": 70, "overtemp_clear_c": 70})
+
+    def test_shared_defaults_layout_merges_and_rejects_unknown_keys(self):
+        import json
+
+        from umi_gripper.config import default_servo_config, save_calibration_channel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "umi_gripper.json"
+            left = {
+                **default_servo_config({"port": "/dev/ttyUMI_TEST", "servo_id": 1, "baudrate": 1_000_000, "model": 2825}),
+                "closed_position_steps": 1982,
+                "neutral_position_steps": 2103,
+                "open_position_steps": 2820,
+            }
+            right = {
+                **default_servo_config({"port": "/dev/ttyUMI_TEST", "servo_id": 2, "baudrate": 1_000_000, "model": 2825}),
+                "closed_position_steps": 1958,
+                "neutral_position_steps": 2082,
+                "open_position_steps": 2727,
+                "speed": 900,
+            }
+            save_calibration_channel(path, 0, left)
+            save_calibration_channel(path, 1, right)
+
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(list(raw.keys()), ["servos", "defaults"])
+            self.assertNotIn("accel", raw["servos"][0])
+            self.assertNotIn("speed", raw["servos"][0])
+            self.assertEqual(raw["servos"][1]["speed"], 900)
+            self.assertEqual(raw["defaults"]["speed"], 1200)
+
+            raw["defaults"]["overtemp_c"] = 75
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            self.assertEqual(load_servo_config(path, 0)["overtemp_c"], 75)
+            self.assertEqual(load_servo_config(path, 1)["speed"], 900)
+            self.assertEqual(load_servo_config(path, 1, {"speed": 700})["speed"], 700)
+
+            raw["defaults"]["typo_key"] = 1
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaisesRegex(UmiError, "unknown UMI defaults keys"):
+                load_servo_config(path, 0)
