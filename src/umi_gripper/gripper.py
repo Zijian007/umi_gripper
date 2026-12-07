@@ -106,7 +106,7 @@ class Gripper:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout < 0:
             raise ValueError("timeout must be a finite non-negative number of seconds")
         deadline = time.monotonic() + timeout
-        while (reading := self.read()).state == "moving":
+        while (reading := self.read()).state in ("moving", "stopping"):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise UmiError(f"UMI servo ID {self._servo_id} motion timed out")

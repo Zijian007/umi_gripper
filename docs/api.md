@@ -61,7 +61,7 @@ with (
 | `Gripper.open(channel=..., config_path=..., settings=...)` | 打开一只已标定的夹爪，返回支持 `with` 的 `Gripper`。 |
 | `set_target(close_01, retry=False)` | 提交目标后返回。重复提交换算后相同的目标会保留当前动作和结果。动作结束后可以用 `retry=True` 重新执行相同目标。 |
 | `read()` | 返回最近一次缓存的 `UmiReading`。同一份反馈的采样时间保持不变。 |
-| `wait(timeout=None)` | 等到状态离开 `moving` 并返回 `UmiReading`。超时抛出 `UmiError`，应用可按需调用 `stop()`。省略超时时使用 `motion_timeout_s`，缺省为 30 秒。 |
+| `wait(timeout=None)` | 等到状态离开 `moving` 和 `stopping` 并返回 `UmiReading`。超时抛出 `UmiError`，应用可按需调用 `stop()`。省略超时时使用 `motion_timeout_s`，缺省为 30 秒。 |
 | `stop()` | 请求停在当前位置并等待结果。停止后可重新提交同一目标。 |
 | `close()` | 关闭控制实例。支持重复调用，正常退出也可以通过 `with` 自动关闭。 |
 | `device_info()` | 返回 `channel`、`position_unit`、`calibration` 和 `runtime`。`calibration` 含串口、舵机 ID、波特率和标定点，`runtime` 含生效的驱动参数。 |
@@ -71,7 +71,8 @@ with (
 | `UmiReading.state` | 含义 |
 | --- | --- |
 | `ready` | 待命，例如刚完成初始化、主动停止或通信恢复。 |
-| `moving` | 目标执行中，或正在停到当前位置。 |
+| `moving` | 目标执行中。 |
+| `stopping` | 外部请求 `stop()` 或 `close()` 后，正在写入保持当前位置指令。 |
 | `arrived` | 进入标定配置的目标位置容差。 |
 | `grasped` | 闭合时达到停滞判据，HAL 维持闭合目标和闭合力度。 |
 | `blocked` | 张开时达到停滞判据，HAL 改为保持当前位置。 |

@@ -75,11 +75,10 @@ class UmiOvertempTest(unittest.TestCase):
             session._update(item)
             clock["t"] = 10.5
             session._update(item)
-            self.assertIsNotNone(item.pending_stop)
-            session._update(item)
             self.assertEqual(item.state, "error")
             self.assertEqual(item.message, "servo overtemperature")
             self.assertIsNone(item.pending_stop)
+            session.bus.set_position.assert_called_once_with(1, 1500, 1200, item.config["accel"])
             session.bus.telemetry.return_value = _telemetry(66)
             session._update(item)
             self.assertEqual(item.state, "error")
@@ -128,6 +127,35 @@ class UmiCommandTest(unittest.TestCase):
             session.set_close_01(1, 0.0)
             session._update(item)
             self.assertEqual(session.bus.set_position.call_count, 5)
+
+    def test_arrival_settles_synchronously_without_stopping_state(self):
+        session, item = _session_with_channel()
+        session.set_close_01(1, 0.5)  # target == 1500, already within tolerance
+        session._update(item)
+        reading = session.reading(1)
+        self.assertEqual(reading.state, "arrived")
+        self.assertEqual(reading.message, "reached target")
+        self.assertIsNone(item.pending_stop)
+        session.bus.set_position.assert_called_once_with(1, 1500, 1200, item.config["accel"])
+
+    def test_sync_stop_does_not_overwrite_target_queued_during_bus_write(self):
+        session, item = _session_with_channel()
+        session.set_close_01(1, 0.5)
+        session.bus.set_position.side_effect = lambda *_: session.set_close_01(1, 1.0)
+        session._update(item)
+        self.assertEqual(item.state, "moving")
+        self.assertEqual(item.target, 2000)
+        self.assertIsNone(item.pending_stop)
+
+    def test_external_stop_exposes_stopping_state_and_wait_blocks_until_ready(self):
+        session, item = _session_with_channel()
+        gripper = Gripper(session, 1, 1)
+        self.assertFalse(session.stop_channel(1, timeout=0))
+        self.assertEqual(gripper.read().state, "stopping")
+        with self.assertRaisesRegex(UmiError, "timed out"):
+            gripper.wait(timeout=0)
+        session._update(item)
+        self.assertEqual(gripper.wait(timeout=0.1).state, "ready")
 
     def test_old_arrival_keeps_new_target(self):
         session, item = _session_with_channel()

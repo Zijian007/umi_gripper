@@ -28,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 INITIAL_POSITION_TIMEOUT_S = 2.0
 _CALIBRATION_GRIP_STRENGTH = 40
 _STRENGTH_UPDATE_TIMEOUT_S = 2.0
-StateName = Literal["ready", "moving", "arrived", "grasped", "blocked", "error"]
+StateName = Literal["ready", "moving", "stopping", "arrived", "grasped", "blocked", "error"]
 FaultName = Literal["communication", "position", "overtemperature"]
 
 _sessions: dict[str, "_UmiSession"] = {}
@@ -41,7 +41,6 @@ class _PendingStop:
     version: int
     state: StateName
     message: str
-    blocked_direction: str | None
 
 
 @dataclass(frozen=True)
@@ -442,7 +441,6 @@ class _UmiSession:
                 self._complete_stop(servo, sample.position, sample.pending_stop)
                 return
             if self._temperature_fault(servo, sample):
-                self.wakeup.set()
                 return
             if sample.target is not None:
                 self._follow_target(servo, sample)
@@ -532,9 +530,15 @@ class _UmiSession:
                 servo.target is None and servo.message == "servo overtemperature"
             ):
                 return False
-            servo.requested_target = None
-            self._request_stop(servo, "error", "servo overtemperature")
-            return True
+        self._stop_now(
+            servo,
+            sample.position,
+            expected_version=None,
+            state="error",
+            message="servo overtemperature",
+            clear_requested_target=True,
+        )
+        return True
 
     def _follow_target(self, servo: _Channel, sample: _Sample) -> None:
         assert sample.target is not None
@@ -544,11 +548,17 @@ class _UmiSession:
             direction = _move_direction(servo.config, sample.position, sample.target) if servo.calibrated else "manual"
             if servo.blocked_direction == direction:
                 return
-            if abs(sample.position - sample.target) <= servo.config["position_tolerance_steps"]:
-                self._request_stop(servo, "arrived", "reached target")
-                self.wakeup.set()
-                return
+            arrived = abs(sample.position - sample.target) <= servo.config["position_tolerance_steps"]
             needs_send = servo.sent_version != sample.version
+        if arrived:
+            self._stop_now(
+                servo,
+                sample.position,
+                expected_version=sample.version,
+                state="arrived",
+                message="reached target",
+            )
+            return
         if needs_send:
             self._send_target(servo, sample, direction)
         else:
@@ -635,13 +645,14 @@ class _UmiSession:
                 servo.message = "holding closed grip"
                 servo.stopped.set()
                 return
-            self._request_stop(
-                servo,
-                "blocked",
-                "opening blocked by object or hard stop",
-                blocked_direction=direction,
-            )
-        self.wakeup.set()
+        self._stop_now(
+            servo,
+            sample.position,
+            expected_version=sample.version,
+            state="blocked",
+            message="opening blocked by object or hard stop",
+            blocked_direction=direction,
+        )
 
     def _abort_motion(self, servo: _Channel) -> None:
         self._set_motion_target(servo, None)
@@ -650,21 +661,45 @@ class _UmiSession:
         servo.pending_stop = None
         servo.stopped.set()
 
-    def _request_stop(
+    def _stop_now(
         self,
         servo: _Channel,
+        position: int,
+        *,
+        expected_version: int | None,
         state: StateName,
         message: str,
-        *,
         blocked_direction: str | None = None,
+        clear_requested_target: bool = False,
     ) -> None:
+        """Hold ``position`` synchronously on the worker thread without a ``stopping`` tick."""
+        with self.lock:
+            if servo.pending_stop is not None:
+                return
+            if expected_version is not None and servo.version != expected_version:
+                return
+            if clear_requested_target:
+                servo.requested_target = None
+            servo.version += 1
+            stop_version = servo.version
+            self._set_motion_target(servo, None)
+            speed = servo.config["speed"]
+            accel = servo.config["accel"]
+        self._require_bus().set_position(servo.servo_id, position, speed, accel)
+        with self.lock:
+            # A new target or external stop queued during the bus write supersedes this settle.
+            if servo.version == stop_version and servo.pending_stop is None:
+                servo.state = state
+                servo.message = message
+                servo.blocked_direction = blocked_direction
+                servo.stopped.set()
+
+    def _request_stop(self, servo: _Channel, state: StateName, message: str) -> None:
         servo.version += 1
         self._set_motion_target(servo, None)
-        if blocked_direction is not None:
-            servo.blocked_direction = blocked_direction
-        servo.pending_stop = _PendingStop(servo.version, state, message, blocked_direction)
+        servo.pending_stop = _PendingStop(servo.version, state, message)
         servo.stopped.clear()
-        servo.state = "moving"
+        servo.state = "stopping"
         servo.message = "stopping"
 
     def _complete_stop(self, servo: _Channel, position: int, stop: _PendingStop) -> None:
@@ -682,7 +717,7 @@ class _UmiSession:
             if servo.version == stop.version:
                 servo.state = stop.state
                 servo.message = stop.message
-                servo.blocked_direction = stop.blocked_direction
+                servo.blocked_direction = None
             servo.stopped.set()
 
     def _record_bus_error(self, servo: _Channel, exc: UmiError) -> None:
