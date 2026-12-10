@@ -12,6 +12,59 @@ from umi_gripper.config import load_servo_config
 
 
 class UmiGripperTest(unittest.TestCase):
+    def test_probe_is_read_only_and_closes_the_bus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_calibration(Path(tmp) / "g.json")
+            bus = fake_bus_at_midpoint("/dev/ttyUMI_TEST", 1_000_000)
+            with patch("umi_gripper.gripper.ServoBus", return_value=bus):
+                reading = Gripper.probe(config_path=path, channel=1)
+            self.assertEqual(reading.close_01, .5)
+            self.assertTrue(reading.feedback_valid)
+            self.assertIsNone(reading.fault)
+            self.assertGreater(reading.sampled_at_mono_s, 0)
+            self.assertEqual(bus.commands, [])
+            self.assertFalse(bus.opened)
+
+    def test_probe_reports_invalid_position_and_high_temperature(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_calibration(Path(tmp) / "g.json")
+            for position, temperature, fault in ((3500, 25, "position"), (1500, 90, "overtemperature")):
+                bus = fake_bus_at_midpoint("/dev/ttyUMI_TEST", 1_000_000)
+                bus.positions[2] = position
+                bus.temperature_c = temperature
+                with self.subTest(fault=fault), patch("umi_gripper.gripper.ServoBus", return_value=bus):
+                    reading = Gripper.probe(config_path=path, channel=1)
+                self.assertEqual(reading.fault, fault)
+                self.assertEqual(reading.state, "error")
+                if fault == "position":
+                    self.assertIsNone(reading.close_01)
+                    self.assertFalse(reading.feedback_valid)
+                self.assertEqual(bus.commands, [])
+                self.assertFalse(bus.opened)
+
+    def test_probe_failure_closes_partial_open_and_releases_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_calibration(Path(tmp) / "g.json")
+            bus = fake_bus_at_midpoint("/dev/ttyUMI_TEST", 1_000_000)
+            bus.telemetry_error = UmiError("read failed")
+            with patch("umi_gripper.gripper.ServoBus", return_value=bus):
+                with self.assertRaisesRegex(UmiError, "read failed"):
+                    Gripper.probe(config_path=path, channel=1)
+                self.assertFalse(bus.opened)
+                bus.telemetry_error = None
+                self.assertTrue(Gripper.probe(config_path=path, channel=1).feedback_valid)
+            self.assertEqual(bus.commands, [])
+
+    def test_probe_rejects_a_port_owned_by_a_controller(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_calibration(Path(tmp) / "g.json")
+            with patch.object(umi_session, "ServoBus", side_effect=fake_bus_at_midpoint):
+                with Gripper.open(config_path=path, channel=1), \
+                        patch("umi_gripper.gripper.ServoBus") as probe_bus:
+                    with self.assertRaisesRegex(UmiError, "already in use"):
+                        Gripper.probe(config_path=path, channel=1)
+                    probe_bus.assert_not_called()
+
     def test_motion_and_feedback_with_increasing_open_position(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write_calibration(Path(tmp) / "g.json", closed_position_steps=1000, open_position_steps=2000)

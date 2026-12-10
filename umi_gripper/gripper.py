@@ -8,16 +8,18 @@ import time
 from pathlib import Path
 from typing import Any, Mapping
 
-from .bus import UmiError
+from .bus import ServoBus, UmiError
 from .config import (
     _CALIBRATION_KEYS,
     _DRIVER_SETTING_KEYS,
     _servo_config,
+    _close_01,
+    _position_in_span,
     config_file,
     default_servo_config,
     load_servo_config,
 )
-from .session import UmiReading, _OpeningCleanupError, _UmiSession, _open_servo
+from .session import UmiReading, _OpeningCleanupError, _UmiSession, _open_servo, _maintenance_port
 
 
 def _device_info(channel: int, config: Mapping[str, Any]) -> dict[str, Any]:
@@ -54,6 +56,39 @@ class Gripper:
         """Validate one channel offline and return the effective device information."""
         config = load_servo_config(config_file(config_path), channel, settings)
         return _device_info(channel, config)
+
+    @staticmethod
+    def probe(
+        *, channel: int, config_path: str | Path | None = None, settings: Mapping[str, Any] | None = None,
+    ) -> UmiReading:
+        """Read one fresh sample without enabling torque or writing servo settings.
+
+        The port must have no controller/maintenance owner in this process.
+        This probe neither starts a worker nor creates a control instance.
+        """
+        config = load_servo_config(config_file(config_path), channel, settings)
+        with _maintenance_port(config["serial_port"]) as port:
+            bus = ServoBus(port, config["baudrate"])
+            try:
+                bus.open()
+                bus.verify(config["servo_id"])
+                bus.check_position_mode(config["servo_id"])
+                feedback = bus.telemetry(config["servo_id"])
+                sampled_at = time.monotonic()
+            finally:
+                bus.close()
+        position = feedback["raw_position"]
+        valid = _position_in_span(config, position)
+        fault = "position" if not valid else (
+            "overtemperature" if feedback["temperature_c"] >= config["overtemp_c"] else None)
+        return UmiReading(
+            close_01=_close_01(config, position) if valid else None,
+            sampled_at_mono_s=sampled_at, state="error" if fault else "ready",
+            message=f"probe: {fault}" if fault else "read-only probe",
+            current=float(feedback["current_ma"]) / 1000.0,
+            temperature=float(feedback["temperature_c"]), effort=float(feedback["load"]),
+            raw_position=float(position), feedback_valid=valid, fault=fault,
+        )
 
     @classmethod
     def _open_config(

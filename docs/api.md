@@ -58,6 +58,7 @@ with (
 | 接口 | 行为 |
 | --- | --- |
 | `Gripper.validate_config(channel=..., config_path=..., settings=...)` | 离线校验所选槽位，返回与 `device_info()` 相同结构的字典。 |
+| `Gripper.probe(channel=..., config_path=..., settings=...)` | 临时打开串口，查询身份、位置模式及一份新鲜反馈，返回 `UmiReading` 后释放串口。全程只读，不开启扭矩、不写力度或位置，不启动后台线程。同一进程中串口已有控制或维护实例时拒绝探测。 |
 | `Gripper.open(channel=..., config_path=..., settings=...)` | 打开一只已标定的夹爪，返回支持 `with` 的 `Gripper`。 |
 | `set_target(close_01, retry=False)` | 提交目标后返回。重复提交换算后相同的目标会保留当前动作和结果。动作结束后可以用 `retry=True` 重新执行相同目标。 |
 | `read()` | 返回最近一次缓存的 `UmiReading`。同一份反馈的采样时间保持不变。 |
@@ -67,6 +68,11 @@ with (
 | `device_info()` | 返回 `channel`、`position_unit`、`calibration` 和 `runtime`。`calibration` 含串口、舵机 ID、波特率和标定点，`runtime` 含生效的驱动参数。 |
 
 ## 读取动作结果和反馈
+
+应用启动预检可先调用 `Gripper.probe()`，检查 `feedback_valid`、`fault` 和采样时间。
+探测时温度达到 `overtemp_c` 即返回过温故障，这是单次读数，未使用运行时的持续时间与锁存判据。
+通信或位置模式查询失败会抛出 `UmiError`，标定范围外的位置返回 `feedback_valid=False`。
+实际控制时再调用 `Gripper.open()`。
 
 | `UmiReading.state` | 含义 |
 | --- | --- |
