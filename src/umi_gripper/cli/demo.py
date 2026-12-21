@@ -68,7 +68,7 @@ def main(config_path=None):
                     return
                 config = configs[channel]
                 if channel not in grippers:
-                    grippers[channel] = stack.enter_context(Gripper._open_config(channel, config))
+                    grippers[channel] = stack.enter_context(Gripper.open_config(channel, config))
                 label = f"{_SIDE_NAMES[channel]}（ID {config['servo_id']}）"
                 if _run_selected_gripper(grippers[channel], label) == "q":
                     return

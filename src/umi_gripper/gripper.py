@@ -13,7 +13,9 @@ from .bus import UmiError
 from .config import (
     _CALIBRATION_KEYS,
     _DRIVER_SETTING_KEYS,
+    ConfigError,
     _servo_config,
+    _slot_index,
     config_file,
     default_servo_config,
     load_servo_config,
@@ -47,6 +49,21 @@ class Gripper:
     ) -> Gripper:
         config = load_servo_config(config_file(config_path), channel, settings)
         return cls._open_config(channel, config)
+
+    @classmethod
+    def open_config(
+        cls,
+        channel: int,
+        config: Mapping[str, Any],
+        *,
+        settings: Mapping[str, Any] | None = None,
+    ) -> Gripper:
+        """Open one gripper from a preloaded channel configuration mapping."""
+        slot = _slot_index(channel)
+        if not isinstance(config, Mapping):
+            raise ConfigError(f"umi channel {slot} config must be a mapping")
+        validated = _servo_config(config, slot, options=settings)
+        return cls._open_config(slot, validated)
 
     @staticmethod
     def validate_config(

@@ -49,6 +49,20 @@ class UmiGripperTest(unittest.TestCase):
                     self.assertNotIn("config_path", info)
                     self.assertNotIn("calibration_sha256", info)
 
+    def test_open_config_opens_preloaded_mapping_and_validates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_calibration(Path(tmp) / "g.json", channels=(1,))
+            loaded = load_servo_config(path, 1)
+            bus = fake_bus_at_midpoint("/dev/ttyUMI_TEST", 1_000_000)
+            with patch.object(umi_session, "ServoBus", return_value=bus) as factory:
+                with Gripper.open_config(1, loaded, settings={"speed": 750}) as device:
+                    self.assertEqual(device.device_info()["runtime"]["speed"], 750)
+                factory.assert_called_once()
+                with self.assertRaisesRegex(UmiError, "channel must be 0 or 1"):
+                    Gripper.open_config(2, loaded)
+                with self.assertRaisesRegex(UmiError, "config must be a mapping"):
+                    Gripper.open_config(1, "invalid")  # type: ignore[arg-type]
+
     def test_missing_json_fails(self):
         with self.assertRaisesRegex(UmiError, "not found"):
             Gripper.open(config_path="/tmp/does-not-exist-umi-calib.json", channel=1)

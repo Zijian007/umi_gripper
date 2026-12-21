@@ -244,10 +244,10 @@ def _format_defaults_section(raw: Mapping[str, Any]) -> dict[str, Any]:
 
 def _read_calibration_for_update(path: Path) -> dict:
     saved = _read_json(path, missing_ok=True)
-    if isinstance(saved, dict) and "servos" in saved:
-        _read_defaults(saved)
-        return {**saved, "servos": _servo_slots(saved["servos"])}
-    return {"servos": _servos(saved)}
+    if not isinstance(saved, dict):
+        raise ConfigError("夹爪配置必须是 JSON 对象。")
+    _read_defaults(saved)
+    return {**saved, "servos": _servo_slots(saved.get("servos"))}
 
 
 def _write_json_atomic(path: Path, config: dict) -> None:
@@ -307,13 +307,9 @@ def default_servo_config(selected: dict | None = None) -> dict:
         "closed_position_steps": None,
         "neutral_position_steps": None,
         "open_position_steps": None,
-        "speed": 1200,
+        **_SHARED_DEFAULTS,
         "open_grip_strength": 40,
         "close_grip_strength": 40,
-        "status_frequency_hz": 50,
-        "calibration_step_steps": 128,
-        "motion_timeout_s": 30,
-        **_MOTION_DEFAULTS,
     }
 
 
@@ -321,19 +317,10 @@ def _servos(config: dict) -> list[dict | None]:
     if not isinstance(config, dict):
         raise ConfigError("夹爪配置必须是 JSON 对象。")
     defaults = _read_defaults(config)
-    servos = []
-    for item in _servo_slots(config.get("servos", [config, None])):
-        if item is None:
-            servos.append(None)
-            continue
-        merged = {**defaults, **item}
-        merged.pop("calibration_grip_strength", None)
-        old_strength = merged.pop("grip_strength", None)
-        if old_strength is not None:
-            merged.setdefault("open_grip_strength", old_strength)
-            merged.setdefault("close_grip_strength", old_strength)
-        servos.append(merged)
-    return servos
+    return [
+        None if item is None else {**defaults, **item}
+        for item in _servo_slots(config.get("servos"))
+    ]
 
 
 def _span_steps(config: Mapping[str, Any]) -> int:
