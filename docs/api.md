@@ -1,6 +1,6 @@
 # UMI 夹爪 HAL Python API
 
-夹爪已完成标定，应用可以直接用 `umi_gripper.Gripper` 控制它。把 `umi_gripper` 装在应用运行的 Python 环境中，在应用配置里保存实机标定 JSON 的路径和通道号。一个 `Gripper` 实例控制一只夹爪。[安装方法](install.md#安装到现有项目的-python-环境)
+夹爪已完成标定，应用可以直接用 `umi_gripper.Gripper` 控制它。把 `umi_gripper` 装在应用运行的 Python 环境中，在应用配置里保存实机标定 JSON 的路径和通道号。一个 `Gripper` 实例控制一只夹爪。[安装方法](install.md#独立项目)
 
 ## 只读预检
 

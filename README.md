@@ -23,3 +23,7 @@
 `umi-calibrate` 默认把实机标定保存到仓库根目录的 `gripper_config.json`。`umi-demo` 和 `Gripper.open(channel=...)` 共用这个默认路径。归档中的 JSON 记录了之前的设备标定。[历史标定记录](docs/worklog/records/gripper_config.historical.json)
 
 应用通过 `from umi_gripper import Gripper` 控制夹爪。`session.py` 管理共享串口和控制循环，`config.py` 负责配置读写、标定校验和位置换算。[夹爪接口](src/umi_gripper/gripper.py) · [串口会话](src/umi_gripper/session.py) · [配置与标定](src/umi_gripper/config.py)
+
+## 上身服务接入
+
+本包管理外置夹爪串口、标定和反馈。[Wholebody 适配器](../wholebody/wholebody/runtime/grippers/umi.py)调用本包的预检和 `Gripper` 接口。GDK 原生夹爪由 [robot_hal.control](../robot_hal/python/README.md) 管理。
