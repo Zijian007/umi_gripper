@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+2026-12-29 · Codex · `mac-zijian` 开发、`agi-dc` Python 3.10 离线验证 · `refactor/wholebody-service`（基于 `98e4304`）。[串口、标定预检与归一化反馈](../api.md#只读预检)已通过离线验证。Ruff 通过，pytest 61 通过、0 失败、0 跳过，覆盖模拟总线堵转和停止写入。真机未运行。
+
 2026-11-28 · Codex · `g2-dc`。转为 src 布局，避免工作区根目录遮蔽可编辑安装。Wholebody 调用公开 Gripper 接口。 [配对记录](records/2026-11-28-g2-body-session.md)
 
 更新于 2026-11-23 · Codex · `lab5`

@@ -185,6 +185,58 @@ def load_servo_configs(config_path: Path) -> dict[int, dict[str, Any]]:
     }
 
 
+def preflight_umi_ports(
+    ports: Mapping[str, str | Path],
+    calibrations: Mapping[str, str | Path] | None = None,
+) -> None:
+    """Check port access and optional per-side calibration files without opening a bus."""
+    if calibrations is not None and calibrations.keys() - ports.keys():
+        raise ConfigError("UMI calibration supplied for an unknown port")
+    for side, port in ports.items():
+        path = Path(port).expanduser()
+        if os.name == "posix":
+            metadata = path.stat()
+            if not os.access(path, os.R_OK | os.W_OK):
+                try:
+                    group = path.group()
+                except KeyError:
+                    group = f"gid={metadata.st_gid}"
+                raise PermissionError(
+                    f"{side}: no read/write access to {path} (device group: {group}). "
+                    "Check serial group membership (typically dialout)."
+                )
+            if not stat.S_ISCHR(metadata.st_mode):
+                raise ConfigError(f"{side}: {path} is not a serial device node")
+        if calibrations is not None and side in calibrations:
+            _check_calibration(Path(calibrations[side]).expanduser(), side, path)
+
+
+def _check_calibration(path: Path, side: str, port: Path) -> None:
+    raw = _read_json(path)
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: expected a calibration JSON object")
+    if "servos" in raw:
+        if "open_rad" in raw or "closed_rad" in raw:
+            raise ConfigError(f"{path}: cannot mix encoder and radian calibrations")
+        # The driver's native two-channel format uses encoder steps.
+        if side not in ("left", "right"):
+            raise ConfigError(f"{path}: native calibration requires left or right, got {side!r}")
+        channel = 0 if side == "left" else 1
+        slot = _servos(raw)[channel]
+        if slot is None:
+            raise ConfigError(f"{path}: {side} is not calibrated")
+        config = _servo_config(slot, channel)
+        if Path(config["serial_port"]).resolve() != port.resolve():
+            raise ConfigError(f"{path}: {side} serial_port does not match {port}")
+        return
+    if set(raw) != {"open_rad", "closed_rad"}:
+        raise ConfigError(f"{path}: expected open_rad and closed_rad")
+    opened = _finite(raw, "open_rad", -math.inf, math.inf)
+    closed = _finite(raw, "closed_rad", -math.inf, math.inf)
+    if opened == closed:
+        raise ConfigError(f"{path}: open_rad and closed_rad must differ")
+
+
 def channels_by_servo_id(configs: Mapping[int, Mapping[str, Any]]) -> dict[int, list[int]]:
     channels: dict[int, list[int]] = {}
     for channel, config in configs.items():

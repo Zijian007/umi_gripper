@@ -386,6 +386,7 @@ class UmiSessionSharingTest(unittest.TestCase):
                     self.assertIn("no status packet", fault.message)
                     self.assertFalse(fault.feedback_valid)
                     self.assertIsNone(fault.close_01)
+                    self.assertIsNone(device.read_normalized())
                     self.assertEqual(fault.fault, "communication")
                     self.assertEqual(fault.fault_code, -6)
                     with self.assertRaisesRegex(UmiError, "no status packet"):

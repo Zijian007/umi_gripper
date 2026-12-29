@@ -144,6 +144,10 @@ class Gripper:
             self._require_open()
             return self._session.reading(self._servo_id)
 
+    def read_normalized(self) -> float | None:
+        """Latest closure (0 fully open, 1 fully closed), or None without valid feedback."""
+        return self.read().close_01
+
     def stop(self) -> None:
         self._stop()
 

@@ -2,6 +2,10 @@
 
 夹爪已完成标定，应用可以直接用 `umi_gripper.Gripper` 控制它。把 `umi_gripper` 装在应用运行的 Python 环境中，在应用配置里保存实机标定 JSON 的路径和通道号。一个 `Gripper` 实例控制一只夹爪。[安装方法](install.md#安装到现有项目的-python-环境)
 
+## 只读预检
+
+`umi_gripper.preflight_umi_ports(ports, calibrations=None)` 按名称接收串口路径及可选的标定文件路径映射。POSIX 下检查字符设备和读写权限，无需打开总线。传入原生标定 JSON 时，`left` 和 `right` 分别校验槽位 0 和 1，并核对串口路径。也可独立预检只含 `open_rad` 和 `closed_rad` 的弧度标定，两个端点必须有限且不同。`Gripper.open()` 仍使用原生步数标定。
+
 ## 打开和控制一只夹爪
 
 把示例中的路径和通道换成实机绑定。`channel` 是标定 JSON 的槽位，`0` 对应 `servos[0]`，`1` 对应 `servos[1]`。舵机 ID 由所选槽位里的 `servo_id` 决定。
@@ -60,6 +64,7 @@ with (
 | `Gripper.validate_config(channel=..., config_path=..., settings=...)` | 离线校验所选槽位，返回与 `device_info()` 相同结构的字典。 |
 | `Gripper.open(channel=..., config_path=..., settings=...)` | 打开一只已标定的夹爪，返回支持 `with` 的 `Gripper`。 |
 | `set_target(close_01, retry=False)` | 提交目标后返回。重复提交换算后相同的目标会保留当前动作和结果。动作结束后可以用 `retry=True` 重新执行相同目标。 |
+| `read_normalized()` | 返回当前闭合比例，反馈无效时返回 `None`。 |
 | `read()` | 返回最近一次缓存的 `UmiReading`。同一份反馈的采样时间保持不变。 |
 | `wait(timeout=None)` | 等到状态离开 `moving` 和 `stopping` 并返回 `UmiReading`。超时抛出 `UmiError`，应用可按需调用 `stop()`。省略超时时使用 `motion_timeout_s`，缺省为 30 秒。 |
 | `stop()` | 请求停在当前位置并等待结果。停止后可重新提交同一目标。 |
